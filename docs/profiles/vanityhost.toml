@@ -1,0 +1,38 @@
+# Example YaLa / YaLt profile for a vanityhost cluster.
+# Import via Settings -> Import yalt.toml in YaLa (and replace the placeholder address).
+
+title = "YaLa · example.com"
+ssh_host = "viewer@198.51.100.10"
+wg_interface = "wg0"
+
+[[tabs]]
+title = "Web · www"
+command = "weblog -w"
+mode = "stream"
+
+[[tabs]]
+title = "Telescope · host"
+command = "scopelog"
+mode = "stream"
+
+[[tabs]]
+title = "Honeypot · honey"
+command = "honeylog"
+mode = "stream"
+
+[[tabs]]
+title = "defcon · logmon"
+command = "defconlog"
+mode = "stream"
+
+[[tabs]]
+title = "Attack check"
+command = "attackcheck 10"
+mode = "every"
+interval_secs = 60
+
+[[tabs]]
+title = "DNS · ns"
+command = "dnscheck"
+mode = "every"
+interval_secs = 300
