@@ -67,11 +67,42 @@ def find_host_key(known_hosts_path: pathlib.Path, host_lookup: str) -> str | Non
     return matches[0][1] if matches else None
 
 
-def extract_host_from_toml(toml_text: str) -> str | None:
-    m = re.search(r'^\s*ssh_host\s*=\s*["\']([^"\']+)["\']', toml_text, flags=re.M)
-    if not m:
+def resolve_ssh_alias(alias: str) -> tuple[str, int] | None:
+    """Resolve an ~/.ssh/config alias (like 'irc') to ('user@hostname', port) via `ssh -G`."""
+    ssh_bin = shutil.which("ssh")
+    if not ssh_bin:
         return None
-    val = m.group(1)
+    try:
+        out = subprocess.check_output([ssh_bin, "-G", alias], text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return None
+    user = hostname = None
+    port = 22
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        k, v = parts[0].lower(), parts[1].strip()
+        if k == "user":
+            user = v
+        elif k == "hostname":
+            hostname = v
+        elif k == "port" and v.isdigit():
+            port = int(v)
+    if user and hostname:
+        return f"{user}@{hostname}", port
+    return None
+
+
+def extract_raw_ssh_host(toml_text: str) -> str | None:
+    m = re.search(r'^\s*ssh_host\s*=\s*["\']([^"\']+)["\']', toml_text, flags=re.M)
+    return m.group(1) if m else None
+
+
+def extract_host_from_toml(toml_text: str) -> str | None:
+    val = extract_raw_ssh_host(toml_text)
+    if not val:
+        return None
     if "@" in val:
         return val.split("@", 1)[1]
     return val
@@ -113,6 +144,15 @@ def main() -> int:
         toml_text = args.config.expanduser().read_text(encoding="utf-8")
         if args.ssh_host:
             toml_text = rewrite_ssh_host(toml_text, args.ssh_host)
+        else:
+            raw_host = extract_raw_ssh_host(toml_text)
+            if raw_host and "@" not in raw_host:
+                resolved = resolve_ssh_alias(raw_host)
+                if resolved:
+                    user_host, port = resolved
+                    target = f"{user_host}:{port}" if port != 22 else user_host
+                    print(f"yala-qr: resolved SSH alias '{raw_host}' -> '{target}'", file=sys.stderr)
+                    toml_text = rewrite_ssh_host(toml_text, target)
 
     key_text = None
     key_label = args.key_label or ""
