@@ -32,6 +32,41 @@ BUNDLE_PREFIX = "yala://v1/"
 BUNDLE_HEADER = "YALA-BUNDLE-V1"
 
 
+def strip_toml_comments(toml_text: str) -> str:
+    """Drop comment-only and blank lines so the QR code stays as compact as possible."""
+    out = []
+    for raw in toml_text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        # Strip inline trailing comments outside quotes
+        in_d = in_s = esc = False
+        cut = len(raw)
+        for i, c in enumerate(raw):
+            if in_d:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_d = False
+            elif in_s:
+                if c == "'":
+                    in_s = False
+            else:
+                if c == '"':
+                    in_d = True
+                elif c == "'":
+                    in_s = True
+                elif c == "#":
+                    cut = i
+                    break
+        cleaned = raw[:cut].strip()
+        if cleaned:
+            out.append(cleaned)
+    return "\n".join(out)
+
+
 def rewrite_ssh_host(toml_text: str, new_ssh_host: str) -> str:
     quoted = '"' + new_ssh_host.replace("\\", "\\\\").replace('"', '\\"') + '"'
     if re.search(r"^\s*ssh_host\s*=", toml_text, flags=re.M):
@@ -141,7 +176,7 @@ def main() -> int:
 
     toml_text = None
     if args.config:
-        toml_text = args.config.expanduser().read_text(encoding="utf-8")
+        toml_text = strip_toml_comments(args.config.expanduser().read_text(encoding="utf-8"))
         if args.ssh_host:
             toml_text = rewrite_ssh_host(toml_text, args.ssh_host)
         else:
@@ -203,11 +238,11 @@ def main() -> int:
     )
 
     if args.png:
-        subprocess.run([qr_bin, "-l", "L", "-s", "8", "-o", str(args.png), "--", payload], check=True)
+        subprocess.run([qr_bin, "-l", "L", "-m", "2", "-s", "6", "-o", str(args.png), "--", payload], check=True)
         print(f"wrote {args.png}", file=sys.stderr)
     else:
-        # ANSIUTF8 uses half-block characters (half the terminal height, crisp on dark/light terminals)
-        subprocess.run([qr_bin, "-l", "L", "-t", "ANSIUTF8", "--", payload], check=True)
+        # ANSIUTF8 uses half-block characters with a compact 2-module quiet zone
+        subprocess.run([qr_bin, "-l", "L", "-m", "2", "-t", "ANSIUTF8", "--", payload], check=True)
     return 0
 
 
