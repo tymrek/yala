@@ -5,6 +5,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tymrek.yala.core.LogParser
+import io.github.tymrek.yala.core.QrImport
+import io.github.tymrek.yala.core.QrPayload
 import io.github.tymrek.yala.core.ReconnectDeduper
 import io.github.tymrek.yala.core.ReconnectEvent
 import io.github.tymrek.yala.core.SshCommand
@@ -190,6 +192,59 @@ class YalaViewModel(application: Application) : AndroidViewModel(application) {
         val parsed = YaltConfig.parseToml(rawToml)
         return parsed.map { cfg ->
             applyConfig(cfg, "Imported yalt.toml (${cfg.tabs.size} tabs)")
+        }
+    }
+
+    fun importQrPayload(rawQr: String, passphrase: String? = null): Result<String> {
+        return QrPayload.parse(rawQr).map { imported ->
+            when (imported) {
+                is QrImport.ConfigOnly -> {
+                    applyConfig(imported.config, "Scanned yalt.toml (${imported.config.tabs.size} tabs)")
+                    "Imported config (${imported.config.tabs.size} tabs)"
+                }
+                is QrImport.KeyOnly -> {
+                    savePrivateKey(imported.keyBytes, passphrase?.ifEmpty { null }, imported.label)
+                    "Imported SSH key into Android Keystore"
+                }
+                is QrImport.Bundle -> {
+                    val parts = mutableListOf<String>()
+                    imported.hostKey?.let { hk ->
+                        keyStore.pinHostKey(hk.hostPortKey, hk.keyType, hk.keyBytes)
+                        parts.add("host key")
+                    }
+                    imported.keyBytes?.let { kb ->
+                        keyStore.savePrivateKey(kb, passphrase?.ifEmpty { null }, imported.keyLabel)
+                        parts.add("SSH key")
+                    }
+                    imported.config?.let { cfg ->
+                        keyStore.saveConfigToml(cfg.toToml())
+                        parts.add("config (${cfg.tabs.size} tabs)")
+                    }
+                    val summary = "QR imported: ${parts.joinToString(" + ")}"
+                    _uiState.update { st ->
+                        val nextCfg = imported.config ?: st.config
+                        val nextTabs = if (imported.config != null) {
+                            nextCfg.tabs.map { TabUiState(config = it) }
+                        } else {
+                            st.tabs
+                        }
+                        st.copy(
+                            config = nextCfg,
+                            tabs = nextTabs,
+                            selectedTabIndex = if (imported.config != null) 0 else st.selectedTabIndex,
+                            hasPrivateKey = keyStore.hasPrivateKey(),
+                            privateKeyLabel = keyStore.privateKeyLabel(),
+                            pinnedHostKeys = keyStore.loadPinnedHostKeys().values.toList(),
+                            pendingHostKey = null,
+                            snackbarMessage = summary,
+                        )
+                    }
+                    if (_uiState.value.isForeground) {
+                        restartConnections()
+                    }
+                    summary
+                }
+            }
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +50,7 @@ import io.github.tymrek.yala.core.YaltConfig
 fun SettingsSheet(
     state: YalaUiState,
     onDismiss: () -> Unit,
+    onScanQr: (passphrase: String) -> Unit,
     onPickTomlFile: () -> Unit,
     onPickPrivateKeyFile: (passphrase: String) -> Unit,
     onPastePrivateKey: (pem: String, passphrase: String) -> Unit,
@@ -81,6 +83,17 @@ fun SettingsSheet(
         ) {
             Text("YaLa Settings", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = YalaPalette.Accent)
             Spacer(Modifier.height(10.dp))
+
+            // Primary fast provisioning: Scan QR code (bundle, yalt.toml, or SSH private key)
+            Button(
+                onClick = { onScanQr(keyPassphrase) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Scan QR (Config, Key, or Bundle)")
+            }
+            Spacer(Modifier.height(8.dp))
 
             // Quick actions: import desktop yalt.toml or load vanityhost preset
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

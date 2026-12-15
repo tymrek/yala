@@ -5,7 +5,8 @@ Android companion to [YaLt](https://github.com/tymrek/yalt): tail remote logs ov
 ## Features (v1)
 
 - **One tab per source:** stream logs (`mode = "stream"`) with automatic reconnect + overlap deduplication (`--- reconnected ---` marker) or poll status commands (`mode = "every"`).
-- **Desktop `yalt.toml` compatible:** import your existing `yalt.toml` directly via Android's file picker, or start from the built-in `vanityhost` 6-tab preset and edit in-app.
+- **QR code provisioning (zero file transfers):** scan a QR code from your workstation monitor using the included `tools/yala-qr` helper to import your `yalt.toml`, Ed25519 private key, and pinned server host key in a single offline scan — keys go straight from camera memory into Android Keystore without ever touching `/sdcard`.
+- **Desktop `yalt.toml` compatible:** import via QR code or Android's file picker, or start from the built-in `vanityhost` 6-tab preset and edit in-app.
 - **Multiplexed SSH over WireGuard:** opens a single SSH session shared across all tabs (`ChannelExec`, no PTY / `-T`, public-key auth only), checking Android's active VPN transport (`TRANSPORT_VPN`) with one-tap launch into the WireGuard app if down.
 - **Hardware-backed key vault & strict host-key pinning:** Ed25519/OpenSSH private keys (and optional passphrases) are encrypted via Android Keystore (AES-256-GCM, `allowBackup="false"`). Unknown or changed SSH host keys prompt for explicit SHA-256 fingerprint verification before connecting.
 - **YaLt visual & alert parity:** ANSI SGR colors, `(should be 0)` and `DEFCON`/`HONEY-OUT` keyword highlighting, amber unread counters, red alert tabs that clear on view and only re-trigger when the problem signature changes.
@@ -16,11 +17,17 @@ Android companion to [YaLt](https://github.com/tymrek/yalt): tail remote logs ov
 
 1. Install the debug APK (`adb install -r app/build/outputs/apk/debug/app-debug.apk`).
 2. Ensure WireGuard is active on your phone (so the backnet IP is reachable).
-3. Open **YaLa** → tap the **Settings** gear icon:
-   - Tap **Import yalt.toml** (or tap **vanityhost preset** and set `ssh_host` to `viewer@<backnet-ip>`).
-   - Tap **Import Key File** (or **Paste Key**) to store your read-only viewer Ed25519 private key in Android Keystore.
-   - Tap **Save & Connect**.
-4. On first connection, verify the server's SHA-256 SSH host-key fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and tap **Trust & Pin**.
+3. On your workstation, display an all-in-one QR code in your terminal (requires `qrencode`):
+   ```sh
+   ./tools/yala-qr \
+     --config ~/.config/yalt/yalt.toml \
+     --ssh-host viewer@<backnet-ip> \
+     --key ~/.ssh/yala_phone_ed25519 \
+     --known-hosts ~/.ssh/known_hosts
+   ```
+   *(You can also generate separate `--config` and `--key` QRs, or pass `--png /tmp/yala.png`.)*
+4. Open **YaLa** → tap the **Settings** gear → tap **Scan QR (Config, Key, or Bundle)** and point at the QR code.
+   *(If you didn't include `--known-hosts`, YaLa will prompt you on first connect to verify the server's SHA-256 fingerprint and tap **Trust & Pin**.)*
 
 ## Building from Source
 

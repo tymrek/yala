@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""yala-qr: generate scannable QR codes to provision YaLa on Android without copying files.
+
+Examples:
+  # All-in-one bundle (config + Ed25519 key + pinned host key from ~/.ssh/known_hosts):
+  ./tools/yala-qr \\
+    --config ~/.config/yalt/yalt.toml \\
+    --ssh-host viewer@198.51.100.10 \\
+    --key ~/.ssh/yala_phone_ed25519 \\
+    --known-hosts ~/.ssh/known_hosts
+
+  # Config only (raw yalt.toml or compressed bundle):
+  ./tools/yala-qr --config ~/.config/yalt/yalt.toml --ssh-host viewer@198.51.100.10
+
+  # Private key only:
+  ./tools/yala-qr --key ~/.ssh/yala_phone_ed25519
+
+  # Render to a PNG instead of terminal ANSI (handy for high-density bundles):
+  ./tools/yala-qr --config ... --key ... --png /tmp/yala-qr.png
+"""
+import argparse
+import base64
+import gzip
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+BUNDLE_PREFIX = "yala://v1/"
+BUNDLE_HEADER = "YALA-BUNDLE-V1"
+
+
+def rewrite_ssh_host(toml_text: str, new_ssh_host: str) -> str:
+    quoted = '"' + new_ssh_host.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if re.search(r"^\s*ssh_host\s*=", toml_text, flags=re.M):
+        return re.sub(
+            r"^(\s*ssh_host\s*=\s*).*$",
+            lambda m: f"{m.group(1)}{quoted}",
+            toml_text,
+            count=1,
+            flags=re.M,
+        )
+    return f"ssh_host = {quoted}\n" + toml_text
+
+
+def find_host_key(known_hosts_path: pathlib.Path, host_lookup: str) -> str | None:
+    """Find an ssh-ed25519 (preferred) or other unhashed host key entry for host_lookup."""
+    if not known_hosts_path.exists():
+        return None
+    matches = []
+    for raw in known_hosts_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("|"):
+            continue
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        hosts = parts[0].split(",")
+        if host_lookup in hosts:
+            matches.append((parts[1], f"{host_lookup} {parts[1]} {parts[2]}"))
+    # Prefer ssh-ed25519
+    for ktype, entry in matches:
+        if ktype == "ssh-ed25519":
+            return entry
+    return matches[0][1] if matches else None
+
+
+def extract_host_from_toml(toml_text: str) -> str | None:
+    m = re.search(r'^\s*ssh_host\s*=\s*["\']([^"\']+)["\']', toml_text, flags=re.M)
+    if not m:
+        return None
+    val = m.group(1)
+    if "@" in val:
+        return val.split("@", 1)[1]
+    return val
+
+
+def build_bundle(toml_text: str | None, key_text: str | None, key_label: str, host_key: str | None) -> str:
+    parts = [BUNDLE_HEADER]
+    if toml_text:
+        parts += ["---TOML---", toml_text.strip()]
+    if key_text:
+        parts += ["---KEY---", key_text.strip(), "---KEY-LABEL---", key_label]
+    if host_key:
+        parts += ["---HOST-KEY---", host_key.strip()]
+    parts.append("---END---")
+    raw = ("\n".join(parts) + "\n").encode("utf-8")
+    compressed = gzip.compress(raw, compresslevel=9)
+    b64 = base64.urlsafe_b64encode(compressed).decode("ascii").rstrip("=")
+    return BUNDLE_PREFIX + b64
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Render a YaLa provisioning QR code in the terminal.")
+    ap.add_argument("--config", type=pathlib.Path, help="Path to yalt.toml")
+    ap.add_argument("--ssh-host", help="Override ssh_host in the QR (e.g. viewer@10.20.0.1)")
+    ap.add_argument("--key", type=pathlib.Path, help="Path to OpenSSH/PEM private key")
+    ap.add_argument("--key-label", help="Label shown in YaLa for the imported key (defaults to filename)")
+    ap.add_argument("--host-key", help="Explicit known_hosts line: 'host ssh-ed25519 AAAA...'")
+    ap.add_argument("--known-hosts", type=pathlib.Path, help="Look up host key in known_hosts file")
+    ap.add_argument("--raw", action="store_true", help="Emit uncompressed raw TOML/key (single-item only)")
+    ap.add_argument("--png", type=pathlib.Path, help="Write QR PNG to FILE instead of terminal output")
+    ap.add_argument("--print-payload", action="store_true", help="Print payload string instead of QR")
+    args = ap.parse_args()
+
+    if not args.config and not args.key and not args.host_key:
+        ap.error("provide at least one of --config, --key, or --host-key")
+
+    toml_text = None
+    if args.config:
+        toml_text = args.config.expanduser().read_text(encoding="utf-8")
+        if args.ssh_host:
+            toml_text = rewrite_ssh_host(toml_text, args.ssh_host)
+
+    key_text = None
+    key_label = args.key_label or ""
+    if args.key:
+        kp = args.key.expanduser()
+        key_text = kp.read_text(encoding="utf-8")
+        if not key_label:
+            key_label = kp.name
+
+    host_key = args.host_key
+    if not host_key and args.known_hosts:
+        target_host = None
+        if args.ssh_host and "@" in args.ssh_host:
+            target_host = args.ssh_host.split("@", 1)[1]
+        elif toml_text:
+            target_host = extract_host_from_toml(toml_text)
+        if target_host:
+            host_key = find_host_key(args.known_hosts.expanduser(), target_host)
+            if not host_key:
+                print(
+                    f"note: no unhashed host key found for '{target_host}' in {args.known_hosts} "
+                    "(YaLa will prompt you to verify SHA-256 on first connect)",
+                    file=sys.stderr,
+                )
+
+    if args.raw:
+        count = sum(x is not None for x in (toml_text, key_text, host_key))
+        if count != 1 or host_key is not None:
+            ap.error("--raw requires exactly one of --config or --key")
+        payload = (toml_text or key_text).strip()
+    else:
+        payload = build_bundle(toml_text, key_text, key_label or "qr_bundle_key", host_key)
+
+    if args.print_payload:
+        print(payload)
+        return 0
+
+    qr_bin = shutil.which("qrencode")
+    if not qr_bin:
+        print("error: 'qrencode' not found on PATH (Debian: sudo apt install qrencode)", file=sys.stderr)
+        return 1
+
+    print(
+        f"yala-qr: {len(payload)} bytes "
+        f"(config={'yes' if toml_text else 'no'}, key={'yes' if key_text else 'no'}, "
+        f"host_key={'yes' if host_key else 'no'})",
+        file=sys.stderr,
+    )
+
+    if args.png:
+        subprocess.run([qr_bin, "-l", "L", "-s", "8", "-o", str(args.png), "--", payload], check=True)
+        print(f"wrote {args.png}", file=sys.stderr)
+    else:
+        # ANSIUTF8 uses half-block characters (half the terminal height, crisp on dark/light terminals)
+        subprocess.run([qr_bin, "-l", "L", "-t", "ANSIUTF8", "--", payload], check=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package io.github.tymrek.yala.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -16,11 +18,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     private val vm: YalaViewModel by viewModels()
     private var showSettings by mutableStateOf(false)
+    private var showQrScanner by mutableStateOf(false)
     private var pendingKeyPassphrase: String = ""
+    private var pendingQrPassphrase: String = ""
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showQrScanner = true
+        } else {
+            vm.showMessage("Camera permission is required to scan QR codes")
+        }
+    }
 
     private val pickTomlLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -88,6 +103,7 @@ class MainActivity : ComponentActivity() {
                     SettingsSheet(
                         state = state,
                         onDismiss = { showSettings = false },
+                        onScanQr = { passphrase -> launchQrScanner(passphrase) },
                         onPickTomlFile = { pickTomlLauncher.launch(arrayOf("*/*")) },
                         onPickPrivateKeyFile = { passphrase ->
                             pendingKeyPassphrase = passphrase
@@ -105,7 +121,38 @@ class MainActivity : ComponentActivity() {
                         onRemoveHostKey = vm::removePinnedHostKey,
                     )
                 }
+
+                if (showQrScanner) {
+                    QrScannerDialog(
+                        hintText = "Point at a QR from tools/yala-qr (all-in-one bundle, yalt.toml, or Ed25519 private key)",
+                        onScanned = { payload ->
+                            showQrScanner = false
+                            val pass = pendingQrPassphrase
+                            pendingQrPassphrase = ""
+                            vm.importQrPayload(payload, pass).onSuccess {
+                                showSettings = false
+                            }.onFailure { err ->
+                                vm.showMessage("QR error: ${err.message}")
+                            }
+                        },
+                        onDismiss = {
+                            showQrScanner = false
+                            pendingQrPassphrase = ""
+                        },
+                    )
+                }
             }
+        }
+    }
+
+    private fun launchQrScanner(passphrase: String) {
+        pendingQrPassphrase = passphrase
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showQrScanner = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
