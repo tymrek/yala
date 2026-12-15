@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -33,12 +35,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material.icons.filled.WrapText
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,8 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +75,7 @@ import io.github.tymrek.yala.core.LogColors
 import io.github.tymrek.yala.core.LogParser
 import io.github.tymrek.yala.core.TabMode
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen(
     state: YalaUiState,
@@ -111,215 +109,237 @@ fun MainScreen(
     }
 
     val activeTab = state.tabs.getOrNull(state.selectedTabIndex)
-    val inMultiSelect = (activeTab?.selectedSeqs?.isNotEmpty() == true)
+    val inMultiSelect = activeTab != null && activeTab.selectedSeqs.isNotEmpty()
 
     Scaffold(
         containerColor = YalaPalette.Bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            if (inMultiSelect && activeTab != null) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = YalaPalette.SurfaceAlt,
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = { onClearSelection(state.selectedTabIndex) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Cancel selection")
-                        }
-                    },
-                    title = {
-                        Text(
-                            text = "${activeTab.selectedSeqs.size} selected",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                    actions = {
-                        TextButton(
-                            onClick = {
-                                val text = activeTab.lines
-                                    .filter { it.seq in activeTab.selectedSeqs }
-                                    .joinToString("\n") { LogParser.stripAnsi(it.raw) }
-                                onCopyText("${activeTab.selectedSeqs.size} lines", text)
-                                onClearSelection(state.selectedTabIndex)
-                            }
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy")
-                        }
-                    },
-                )
-            } else {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = YalaPalette.Surface,
-                    ),
-                    title = {
-                        Column {
-                            Text(
-                                text = state.config.title,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = buildString {
-                                    append(state.config.sshHost)
-                                    if (activeTab != null) {
-                                        append("  ·  ")
-                                        append(activeTab.status)
-                                    }
-                                },
-                                fontSize = 11.sp,
-                                color = when {
-                                    activeTab?.status == "live" -> YalaPalette.LiveGreen
-                                    activeTab?.status?.startsWith("error") == true -> YalaPalette.AlertRed
-                                    else -> YalaPalette.TextMuted
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    actions = {
-                        if (activeTab != null && activeTab.config.mode == TabMode.STREAM) {
-                            IconButton(onClick = { onFollowChange(state.selectedTabIndex, !activeTab.follow) }) {
-                                Icon(
-                                    Icons.Default.ArrowDownward,
-                                    contentDescription = "Follow tail",
-                                    tint = if (activeTab.follow) YalaPalette.LiveGreen else YalaPalette.TextMuted,
-                                )
-                            }
-                        }
-                        IconButton(onClick = { showFilterBar = !showFilterBar }) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = "Toggle filter",
-                                tint = when {
-                                    activeTab?.filter?.isNotEmpty() == true -> YalaPalette.UnreadAmber
-                                    showFilterBar -> YalaPalette.Accent
-                                    else -> YalaPalette.Text
-                                },
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More options")
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                containerColor = YalaPalette.SurfaceAlt,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Font size + (${state.fontSizeSp.toInt()}sp)") },
-                                    onClick = { onAdjustFont(1f) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Font size - (${state.fontSizeSp.toInt()}sp)") },
-                                    onClick = { onAdjustFont(-1f) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Word wrap") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (state.wordWrap) Icons.Default.Check else Icons.Default.WrapText,
-                                            contentDescription = null,
-                                            tint = if (state.wordWrap) YalaPalette.LiveGreen else YalaPalette.TextMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        onToggleWrap()
-                                        showOverflowMenu = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Reconnect") },
-                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onReconnect()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Settings") },
-                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onOpenSettings()
-                                    },
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .statusBarsPadding(),
         ) {
+            // Single compact top bar: either multi-select bar OR [scrollable tabs + icons]
+            if (inMultiSelect && activeTab != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .background(YalaPalette.SurfaceAlt)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { onClearSelection(state.selectedTabIndex) },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Cancel selection")
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${activeTab.selectedSeqs.size} selected",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = YalaPalette.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val text = activeTab.lines
+                                .filter { it.seq in activeTab.selectedSeqs }
+                                .joinToString("\n") { LogParser.stripAnsi(it.raw) }
+                            onCopyText("${activeTab.selectedSeqs.size} lines", text)
+                            onClearSelection(state.selectedTabIndex)
+                        }
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy", fontSize = 13.sp)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(YalaPalette.Surface),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.tabs.isNotEmpty()) {
+                        ScrollableTabRow(
+                            selectedTabIndex = state.selectedTabIndex.coerceIn(0, state.tabs.lastIndex),
+                            containerColor = YalaPalette.Surface,
+                            contentColor = YalaPalette.Accent,
+                            edgePadding = 4.dp,
+                            divider = {},
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            state.tabs.forEachIndexed { idx, tab ->
+                                val selected = idx == state.selectedTabIndex
+                                val bg = if (tab.alert) YalaPalette.AlertRedBg else Color.Transparent
+                                Tab(
+                                    selected = selected,
+                                    onClick = { onSelectTab(idx) },
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .background(bg),
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            StatusDot(tab = tab)
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = tab.config.title,
+                                                color = when {
+                                                    tab.alert -> YalaPalette.AlertRed
+                                                    selected -> YalaPalette.Accent
+                                                    tab.unread > 0 -> YalaPalette.UnreadAmber
+                                                    else -> YalaPalette.Text
+                                                },
+                                                fontWeight = if (selected || tab.alert) FontWeight.Bold else FontWeight.Normal,
+                                                fontSize = 12.5.sp,
+                                                maxLines = 1,
+                                            )
+                                            if (tab.unread > 0 && !selected) {
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (tab.unread > 99) "99+" else "${tab.unread}",
+                                                    fontSize = 9.5.sp,
+                                                    color = Color.Black,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (tab.alert) YalaPalette.AlertRed else YalaPalette.UnreadAmber)
+                                                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    if (activeTab != null && activeTab.config.mode == TabMode.STREAM) {
+                        IconButton(
+                            onClick = { onFollowChange(state.selectedTabIndex, !activeTab.follow) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.ArrowDownward,
+                                contentDescription = "Follow tail",
+                                tint = if (activeTab.follow) YalaPalette.LiveGreen else YalaPalette.TextMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showFilterBar = !showFilterBar },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = "Toggle filter",
+                            tint = when {
+                                activeTab?.filter?.isNotEmpty() == true -> YalaPalette.UnreadAmber
+                                showFilterBar -> YalaPalette.Accent
+                                else -> YalaPalette.TextMuted
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "Menu",
+                                tint = YalaPalette.TextMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = YalaPalette.SurfaceAlt,
+                        ) {
+                            DropdownMenuItem(
+                                enabled = false,
+                                text = {
+                                    Text(
+                                        text = buildString {
+                                            append(state.config.sshHost)
+                                            if (activeTab != null) {
+                                                append(" · ")
+                                                append(activeTab.status)
+                                            }
+                                        },
+                                        fontSize = 11.5.sp,
+                                        color = when {
+                                            activeTab?.status == "live" -> YalaPalette.LiveGreen
+                                            activeTab?.status?.startsWith("error") == true -> YalaPalette.AlertRed
+                                            else -> YalaPalette.TextMuted
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                onClick = {},
+                            )
+                            HorizontalDivider(color = YalaPalette.Border)
+                            DropdownMenuItem(
+                                text = { Text("Font size + (${state.fontSizeSp.toInt()}sp)") },
+                                onClick = { onAdjustFont(1f) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Font size - (${state.fontSizeSp.toInt()}sp)") },
+                                onClick = { onAdjustFont(-1f) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Word wrap") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (state.wordWrap) Icons.Default.Check else Icons.AutoMirrored.Filled.WrapText,
+                                        contentDescription = null,
+                                        tint = if (state.wordWrap) YalaPalette.LiveGreen else YalaPalette.TextMuted,
+                                    )
+                                },
+                                onClick = {
+                                    onToggleWrap()
+                                    showOverflowMenu = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Reconnect") },
+                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onReconnect()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onOpenSettings()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = YalaPalette.Border)
+
             if (state.config.requireVpn && !state.vpnActive) {
                 VpnDownBanner(onOpenWireGuard = onOpenWireGuard)
             }
             if (!state.hasPrivateKey) {
                 MissingKeyBanner(onOpenSettings = onOpenSettings)
-            }
-
-            if (state.tabs.isNotEmpty()) {
-                ScrollableTabRow(
-                    selectedTabIndex = state.selectedTabIndex.coerceIn(0, state.tabs.lastIndex),
-                    containerColor = YalaPalette.Surface,
-                    contentColor = YalaPalette.Accent,
-                    edgePadding = 8.dp,
-                ) {
-                    state.tabs.forEachIndexed { idx, tab ->
-                        val selected = idx == state.selectedTabIndex
-                        val bg = when {
-                            tab.alert -> YalaPalette.AlertRedBg
-                            else -> Color.Transparent
-                        }
-                        Tab(
-                            selected = selected,
-                            onClick = { onSelectTab(idx) },
-                            modifier = Modifier.background(bg),
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    StatusDot(tab = tab)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = tab.config.title,
-                                        color = when {
-                                            tab.alert -> YalaPalette.AlertRed
-                                            selected -> YalaPalette.Accent
-                                            tab.unread > 0 -> YalaPalette.UnreadAmber
-                                            else -> YalaPalette.Text
-                                        },
-                                        fontWeight = if (selected || tab.alert) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 13.sp,
-                                    )
-                                    if (tab.unread > 0 && !selected) {
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = if (tab.unread > 99) "99+" else "${tab.unread}",
-                                            fontSize = 10.sp,
-                                            color = Color.Black,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (tab.alert) YalaPalette.AlertRed else YalaPalette.UnreadAmber)
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
             }
 
             if (activeTab != null) {
@@ -399,7 +419,7 @@ private fun VpnDownBanner(onOpenWireGuard: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -425,7 +445,7 @@ private fun MissingKeyBanner(onOpenSettings: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -471,7 +491,7 @@ private fun FilterBar(
                 .weight(1f)
                 .clip(RoundedCornerShape(6.dp))
                 .background(YalaPalette.Bg)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
