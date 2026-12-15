@@ -116,6 +116,9 @@ class MainActivity : ComponentActivity() {
                                 "pasted_key",
                             )
                         },
+                        onSavePassphrase = { passphrase ->
+                            vm.updatePassphrase(passphrase.ifEmpty { null })
+                        },
                         onClearPrivateKey = vm::clearPrivateKey,
                         onSaveConfig = { cfg -> vm.applyConfig(cfg) },
                         onRemoveHostKey = vm::removePinnedHostKey,

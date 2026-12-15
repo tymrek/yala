@@ -54,6 +54,7 @@ fun SettingsSheet(
     onPickTomlFile: () -> Unit,
     onPickPrivateKeyFile: (passphrase: String) -> Unit,
     onPastePrivateKey: (pem: String, passphrase: String) -> Unit,
+    onSavePassphrase: (passphrase: String) -> Unit,
     onClearPrivateKey: () -> Unit,
     onSaveConfig: (YaltConfig) -> Unit,
     onRemoveHostKey: (String) -> Unit,
@@ -132,14 +133,30 @@ fun SettingsSheet(
                 color = if (state.hasPrivateKey) YalaPalette.LiveGreen else YalaPalette.UnreadAmber,
             )
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = keyPassphrase,
-                onValueChange = { keyPassphrase = it },
-                label = { Text("Optional key passphrase (enter before importing)") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = keyPassphrase,
+                    onValueChange = { keyPassphrase = it },
+                    label = { Text("Optional key passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.hasPrivateKey) {
+                    OutlinedButton(
+                        onClick = {
+                            onSavePassphrase(keyPassphrase)
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Apply")
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onPickPrivateKeyFile(keyPassphrase) }) {

@@ -76,12 +76,16 @@ class SecureKeyStore(context: Context) {
 
     fun savePrivateKey(keyBytes: ByteArray, passphrase: String?, label: String) {
         encryptToFile(privateKeyFile, keyBytes)
+        savePassphrase(passphrase)
+        prefs.edit().putString(PREF_KEY_LABEL, label).apply()
+    }
+
+    fun savePassphrase(passphrase: String?) {
         if (!passphrase.isNullOrEmpty()) {
             encryptToFile(passphraseFile, passphrase.toByteArray(Charsets.UTF_8))
         } else {
             passphraseFile.delete()
         }
-        prefs.edit().putString(PREF_KEY_LABEL, label).apply()
     }
 
     fun loadPrivateKey(): ByteArray? = runCatching { decryptFromFile(privateKeyFile) }.getOrNull()

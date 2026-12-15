@@ -6,6 +6,7 @@ import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
+import com.jcraft.jsch.KeyPair
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UserInfo
 import io.github.tymrek.yala.core.SshEndpoint
@@ -94,6 +95,25 @@ class SshSessionManager(
 
         withContext(Dispatchers.IO) {
             val jsch = JSch()
+            // Validate key parsing & passphrase up front so missing/wrong passphrases report clearly
+            // instead of silently failing public-key auth with a generic "USERAUTH fail".
+            val kp = try {
+                KeyPair.load(jsch, keyBytes, null)
+            } catch (e: Exception) {
+                throw IllegalStateException("Cannot parse SSH private key: ${e.message ?: "unsupported format"}")
+            }
+            try {
+                if (kp.isEncrypted) {
+                    if (passphrase == null || passphrase.isEmpty()) {
+                        throw IllegalStateException("SSH key is passphrase-protected — enter passphrase in Settings")
+                    }
+                    if (!kp.decrypt(passphrase)) {
+                        throw IllegalStateException("Incorrect SSH key passphrase — update passphrase in Settings")
+                    }
+                }
+            } finally {
+                kp.dispose()
+            }
             jsch.addIdentity("yala-key", keyBytes, null, passphrase)
 
             var rejectedPrompt: HostKeyPrompt? = null
@@ -263,6 +283,19 @@ class SshSessionManager(
                     Security.removeProvider("BC")
                     Security.insertProviderAt(BouncyCastleProvider(), 1)
                 }
+                // Android D8 dexes JSch's Java 8 base classes (not META-INF/versions/15), where
+                // jce.SignatureEd25519 / jce.KeyPairGenEdDSA are stubs that throw "requires Java15+".
+                // Force JSch's bundled BouncyCastle implementations explicitly on Android.
+                JSch.setConfig("xdh", "com.jcraft.jsch.bc.XDH")
+                JSch.setConfig("keypairgen.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
+                JSch.setConfig("keypairgen_fromprivate.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
+                JSch.setConfig("ssh-ed25519", "com.jcraft.jsch.bc.SignatureEd25519")
+                JSch.setConfig("ssh-ed448", "com.jcraft.jsch.bc.SignatureEd448")
+                JSch.setConfig("chacha20-poly1305@openssh.com", "com.jcraft.jsch.bc.ChaCha20Poly1305")
+                JSch.setConfig("scrypt", "com.jcraft.jsch.bc.SCrypt")
+                JSch.setConfig("Argon2d", "com.jcraft.jsch.bc.Argon2")
+                JSch.setConfig("Argon2i", "com.jcraft.jsch.bc.Argon2")
+                JSch.setConfig("Argon2id", "com.jcraft.jsch.bc.Argon2")
                 cryptoReady = true
             }
         }

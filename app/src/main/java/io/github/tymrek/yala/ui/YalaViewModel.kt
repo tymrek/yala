@@ -278,6 +278,22 @@ class YalaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updatePassphrase(passphrase: String?) {
+        keyStore.savePassphrase(passphrase)
+        _uiState.update {
+            it.copy(
+                snackbarMessage = if (passphrase.isNullOrEmpty()) {
+                    "Passphrase cleared"
+                } else {
+                    "Passphrase saved in Android Keystore — reconnecting"
+                }
+            )
+        }
+        if (_uiState.value.isForeground) {
+            restartConnections()
+        }
+    }
+
     fun clearPrivateKey() {
         keyStore.clearPrivateKey()
         _uiState.update {
