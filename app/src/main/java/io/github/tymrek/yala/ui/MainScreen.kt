@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -34,6 +36,8 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WrapText
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,6 +99,8 @@ fun MainScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var actionLine by remember { mutableStateOf<LogLine?>(null) }
+    var showFilterBar by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -178,11 +184,74 @@ fun MainScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = onReconnect) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reconnect")
+                        if (activeTab != null && activeTab.config.mode == TabMode.STREAM) {
+                            IconButton(onClick = { onFollowChange(state.selectedTabIndex, !activeTab.follow) }) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = "Follow tail",
+                                    tint = if (activeTab.follow) YalaPalette.LiveGreen else YalaPalette.TextMuted,
+                                )
+                            }
                         }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        IconButton(onClick = { showFilterBar = !showFilterBar }) {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = "Toggle filter",
+                                tint = when {
+                                    activeTab?.filter?.isNotEmpty() == true -> YalaPalette.UnreadAmber
+                                    showFilterBar -> YalaPalette.Accent
+                                    else -> YalaPalette.Text
+                                },
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = YalaPalette.SurfaceAlt,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Font size + (${state.fontSizeSp.toInt()}sp)") },
+                                    onClick = { onAdjustFont(1f) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Font size - (${state.fontSizeSp.toInt()}sp)") },
+                                    onClick = { onAdjustFont(-1f) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Word wrap") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (state.wordWrap) Icons.Default.Check else Icons.Default.WrapText,
+                                            contentDescription = null,
+                                            tint = if (state.wordWrap) YalaPalette.LiveGreen else YalaPalette.TextMuted,
+                                        )
+                                    },
+                                    onClick = {
+                                        onToggleWrap()
+                                        showOverflowMenu = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reconnect") },
+                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onReconnect()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Settings") },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenSettings()
+                                    },
+                                )
+                            }
                         }
                     },
                 )
@@ -254,15 +323,17 @@ fun MainScreen(
             }
 
             if (activeTab != null) {
-                ViewerToolbar(
-                    tab = activeTab,
-                    wordWrap = state.wordWrap,
-                    onFilterChange = { onFilterChange(state.selectedTabIndex, it) },
-                    onToggleFollow = { onFollowChange(state.selectedTabIndex, !activeTab.follow) },
-                    onAdjustFont = onAdjustFont,
-                    onToggleWrap = onToggleWrap,
-                )
-                HorizontalDivider(color = YalaPalette.Border)
+                if (showFilterBar || activeTab.filter.isNotEmpty()) {
+                    FilterBar(
+                        filter = activeTab.filter,
+                        onFilterChange = { onFilterChange(state.selectedTabIndex, it) },
+                        onClose = {
+                            onFilterChange(state.selectedTabIndex, "")
+                            showFilterBar = false
+                        },
+                    )
+                    HorizontalDivider(color = YalaPalette.Border)
+                }
 
                 LogViewer(
                     tab = activeTab,
@@ -383,13 +454,10 @@ private fun MissingKeyBanner(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ViewerToolbar(
-    tab: TabUiState,
-    wordWrap: Boolean,
+private fun FilterBar(
+    filter: String,
     onFilterChange: (String) -> Unit,
-    onToggleFollow: () -> Unit,
-    onAdjustFont: (Float) -> Unit,
-    onToggleWrap: () -> Unit,
+    onClose: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -414,11 +482,11 @@ private fun ViewerToolbar(
             )
             Spacer(Modifier.width(6.dp))
             Box(modifier = Modifier.weight(1f)) {
-                if (tab.filter.isEmpty()) {
+                if (filter.isEmpty()) {
                     Text("Filter lines...", color = YalaPalette.TextMuted, fontSize = 12.5.sp)
                 }
                 BasicTextField(
-                    value = tab.filter,
+                    value = filter,
                     onValueChange = onFilterChange,
                     singleLine = true,
                     textStyle = TextStyle(
@@ -430,39 +498,11 @@ private fun ViewerToolbar(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (tab.filter.isNotEmpty()) {
-                IconButton(
-                    onClick = { onFilterChange("") },
-                    modifier = Modifier.size(20.dp),
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear filter", modifier = Modifier.size(14.dp))
-                }
-            }
-        }
-
-        Spacer(Modifier.width(4.dp))
-        TextButton(onClick = { onAdjustFont(-1f) }) {
-            Text("A-", color = YalaPalette.TextMuted, fontSize = 12.sp)
-        }
-        TextButton(onClick = { onAdjustFont(1f) }) {
-            Text("A+", color = YalaPalette.TextMuted, fontSize = 12.sp)
-        }
-        IconButton(onClick = onToggleWrap, modifier = Modifier.size(34.dp)) {
-            Icon(
-                Icons.Default.WrapText,
-                contentDescription = "Toggle wrap",
-                tint = if (wordWrap) YalaPalette.Accent else YalaPalette.TextMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        if (tab.config.mode == TabMode.STREAM) {
-            IconButton(onClick = onToggleFollow, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Default.ArrowDownward,
-                    contentDescription = "Follow tail",
-                    tint = if (tab.follow) YalaPalette.LiveGreen else YalaPalette.TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(22.dp),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Close filter", modifier = Modifier.size(15.dp))
             }
         }
     }
