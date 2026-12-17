@@ -18,3 +18,6 @@ local.properties
 .DS_Store
 captures/
 .cxx/
+
+# Agent task files and reports: never tracked
+.prompts/
